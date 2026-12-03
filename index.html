@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi Bóveda</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mi Bóveda">
+<meta name="theme-color" content="#0F1720">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#0F1720;color:#EEF3F7;font:15px/1.45 system-ui,-apple-system,sans-serif}
+#app{max-width:480px;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(110px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+h1{margin:0;font-size:26px}h2{margin:6px 0 0;font-size:16px}
+.m{color:#A9BACB;font-size:13px}.c{text-align:center}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer;color:#EEF3F7}
+.btn{min-height:50px;border-radius:14px;border:0;background:#7DE2C3;color:#0F1720;font-weight:700;padding:0 16px}
+.sec{min-height:44px;border-radius:12px;border:1px solid #33465A;background:transparent;font-weight:600;padding:0 14px}
+.bad{color:#FF9B9B;border-color:#7A3B3B}
+input,select,textarea{width:100%;min-height:48px;border-radius:12px;border:1px solid #33465A;background:#1A2633;color:#EEF3F7;padding:10px 12px;font-size:16px}
+textarea{min-height:80px}
+label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:#A9BACB}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+.item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;border:0;border-radius:14px;background:#1A2633;padding:12px 14px;min-height:60px}
+.item span{display:flex;flex-direction:column;flex:1;gap:2px;overflow-wrap:anywhere}.item b{font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{min-height:72px;border:0;border-radius:16px;background:#1A2633;font-weight:700;text-align:left;padding:12px 14px}
+.tile small{display:block;color:#A9BACB;font-weight:400}
+.card{border-radius:14px;background:#1A2633;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.val{font-size:17px;overflow-wrap:anywhere;white-space:pre-wrap}
+.warn{border:1px solid #8A6A2F;background:#2B2415;border-radius:12px;padding:10px 12px;font-size:13px}
+.soon{border-left:0;background:#3A2A17}
+img.ph{width:100%;border-radius:12px;display:block}
+nav{position:fixed;left:0;right:0;bottom:0;background:#141F2B;border-top:1px solid #26384A;display:flex;justify-content:center;padding:8px 6px calc(8px + env(safe-area-inset-bottom))}
+nav[hidden]{display:none}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips>button{flex:1 1 30%;overflow-wrap:anywhere}.chips>.plus{flex:0 0 56px;font-size:22px}
+nav button{flex:1;max-width:120px;min-height:48px;border:0;background:none;color:#A9BACB;font-size:13px;font-weight:600;border-radius:12px}
+nav button.on{background:#1A2633;color:#7DE2C3}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#EEF3F7;color:#0F1720;padding:10px 16px;border-radius:12px;font-weight:600;display:none;max-width:90%;z-index:20}
+#over{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;padding:20px;z-index:10;overflow:auto}
+#over img{max-width:100%;max-height:75vh}
+#over .card{max-width:360px;width:100%}
+a{color:#7DE2C3}
+button,label.sec{transition:transform .15s ease,background-color .2s,color .2s}
+button:active,label.sec:active{transform:scale(.96)}
+.enter>*,.enter .grid>*{animation:rise .38s cubic-bezier(.2,.8,.2,1) both}
+.enter>:nth-child(2),.enter .grid>:nth-child(2){animation-delay:40ms}
+.enter>:nth-child(3),.enter .grid>:nth-child(3){animation-delay:80ms}
+.enter>:nth-child(4),.enter .grid>:nth-child(4){animation-delay:120ms}
+.enter>:nth-child(5),.enter .grid>:nth-child(5){animation-delay:160ms}
+.enter>:nth-child(n+6),.enter .grid>:nth-child(n+6){animation-delay:200ms}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+@keyframes fade{from{opacity:0}}
+@keyframes pop{from{opacity:0;transform:translateY(24px) scale(.94)}}
+@keyframes tin{from{opacity:0;transform:translate(-50%,16px)}}
+#over{animation:fade .2s}#over>*{animation:pop .3s cubic-bezier(.2,.9,.3,1.2) both}
+#toast{animation:tin .25s ease}
+.val{animation:fade .25s}
+.sw{position:relative;overflow:hidden;border-radius:14px;flex:none}
+.acts{position:absolute;top:0;bottom:0;right:0;display:flex;gap:6px;padding-left:6px;visibility:hidden}
+.acts button{width:78px;border:0;border-radius:14px;font-weight:700;font-size:14px;background:#33465A}
+.acts .del{background:#B83C3C;color:#fff}
+.front{position:relative;touch-action:pan-y;transition:transform .28s cubic-bezier(.2,.8,.2,1);-webkit-user-select:none;user-select:none}
+.front.drag{transition:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<nav id="nav" hidden></nav>
+<div id="over"></div>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

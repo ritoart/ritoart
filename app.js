@@ -9,7 +9,7 @@ const TYPES={tarjeta:['Tarjetas',[['numero','Número',1],['titular','Titular'],[
  doc:['Documentos y carnés',[['codigo','Número o código'],['nota','Nota',0,1]]]};
 const FIELDS=Object.fromEntries(Object.values(TYPES).flatMap(t=>t[1].map(f=>[f[0],f])));
 const fieldsOf=i=>{const base=TYPES[i.tipo][1];return [...base,...Object.keys(i.campos).filter(k=>i.campos[k]&&!base.some(f=>f[0]===k)).map(k=>FIELDS[k])]};
-function migrate(d){d.folders=d.folders||['Personal','Iglesia'];d.cats=d.cats||Object.entries(TYPES).map(([k,t])=>({id:k,nombre:t[0],tpl:k}));d.items.forEach(i=>{i.cat=i.cat||i.tipo;i.extra=i.extra||[]});if(!d.folders.includes(space))space=d.folders[0];return d}
+function migrate(d){d.folders=d.folders||['Personal','Iglesia'];d.cats=d.cats||Object.entries(TYPES).map(([k,t])=>({id:k,nombre:t[0],tpl:k}));d.items.forEach(i=>{i.cat=i.cat||i.tipo;i.extra=i.extra||[]});space=d.folders.includes(d.last)?d.last:d.folders.includes(space)?space:d.folders[0];return d}
 const catOf=c=>data.cats.find(x=>x.id===c)||data.cats[0];
 const CCSI={id:'ccsi',nombre:'CCSI · Centre de Contact Suisses-Immigrés',dir:'Route des Acacias 25, 1227 Les Acacias',tel:'022 304 48 60',web:'https://ccsi.ch/horaires/',horas:'Ventanilla y teléfono\nLun, mié, jue: 9:30–12:30 y 13:30–17:00\nMartes: 13:30–17:00\nViernes: 9:30–12:30\nSolo teléfono (lun, mié, jue, vie): 8:30–9:30\n(ccsi.ch/horaires, consultado 03.12.2026)'};
 const fresh=()=>({items:[],avisos:[],lugares:[{...CCSI}],lockMin:1});
@@ -35,7 +35,7 @@ async function prfGet(credId,psalt){const c=await navigator.credentials.get({pub
 async function wrapKey(prf){const base=await crypto.subtle.importKey('raw',prf,'HKDF',false,['deriveKey']);return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:new TextEncoder().encode('mi-boveda-faceid')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function rawKey(pw,s){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:s,iterations:600000,hash:'SHA-256'},base,256))}
 async function faceFinish(raw,credId,psalt,prf,boxSalt){const iv=rand(12),w=await crypto.subtle.encrypt({name:'AES-GCM',iv},await wrapKey(prf),raw);raw.fill(0);await idb('readwrite',s=>s.put({salt:boxSalt,id:b64(credId),psalt:b64(psalt),iv:b64(iv),w:b64(w)},'face'))}
-async function faceUnlock(){const f=await readFace(),box=await readBox();if(!f||!box||f.salt!==box.salt)throw 0;const prf=await prfGet(un(f.id),un(f.psalt));const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(f.iv)},await wrapKey(prf),un(f.w));const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);new Uint8Array(raw).fill(0);const p=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(box.iv)},k,un(box.data));key=k;salt=un(box.salt);data=migrate(JSON.parse(new TextDecoder().decode(p)));view={n:'inicio'};render()}
+async function faceUnlock(){const f=await readFace(),box=await readBox();if(!f||!box||f.salt!==box.salt)throw 0;const prf=await prfGet(un(f.id),un(f.psalt));const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(f.iv)},await wrapKey(prf),un(f.w));const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);new Uint8Array(raw).fill(0);const p=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(box.iv)},k,un(box.data));key=k;salt=un(box.salt);data=migrate(JSON.parse(new TextDecoder().decode(p)));afterOpen()}
 function faceSetup(){over(`<form class="card" id="fs"><b>Activar Face ID</b><label>Escribe tu clave maestra<input id="fpw" type="password" autocomplete="off" required></label><div class="m">La clave maestra sigue siendo necesaria como respaldo. Quien pueda desbloquear tu iPhone con Face ID o su código podrá abrir la bóveda.</div><div class="row"><button type="button" class="sec" data-a="no">Cancelar</button><button class="btn" id="fgo">Continuar</button></div></form>`);
  $('#fs').onsubmit=async e=>{e.preventDefault();const pw=$('#fpw').value,btn=$('#fgo');btn.disabled=true;btn.textContent='Un momento…';let raw,box;
   try{await chain;box=await readBox();await open_(box,pw);raw=await rawKey(pw,un(box.salt))}catch(x){toast('Clave incorrecta');btn.disabled=false;btn.textContent='Continuar';return}
@@ -61,7 +61,9 @@ let tt;function toast(t){const e=$('#toast');e.textContent=t;e.style.display='bl
 function over(html){const o=$('#over');o.innerHTML=html;o.style.display='flex'}
 function shut(){const o=$('#over');o.style.display='none';o.innerHTML=''}
 let yes=null;function ask(text,fn){yes=fn;over(`<div class="card"><div>${esc(text)}</div><div class="row"><button class="sec" data-a="no">Cancelar</button><button class="sec bad" data-a="si">Sí</button></div></div>`)}
-function lock(){key=salt=data=form=null;q='';view={n:'inicio'};shut();start()}
+function saveDraft(){if(data&&form&&view.n==='form'&&$('#fcat')){grab();data.draft=form;save()}}
+function afterOpen(){if(data.draft){form=data.draft;view={n:'form'};render();toast('Recuperé lo que no habías guardado')}else{view={n:'inicio'};render()}}
+function lock(){saveDraft();key=salt=data=form=null;q='';view={n:'inicio'};shut();start()}
 const days=d=>Math.round((new Date(d+'T00:00:00')-new Date(new Date().toDateString()))/864e5);
 const nice=d=>d?d.split('-').reverse().join('.'):'';
 const when=n=>n<0?'ya pasó':n===0?'hoy':n===1?'mañana':'en '+n+' días';
@@ -69,7 +71,7 @@ function alerts(){return [...data.avisos.map(a=>({t:a.titulo,d:a.fecha,h:a.hora,
 
 /* ---- entrada ---- */
 async function start(){
- $('#nav').hidden=true;const box=await readBox(),f=box&&canFace()?await readFace():null,face=f&&f.salt===box.salt;if(data)return;
+ $('#nav').hidden=true;app.innerHTML='';await chain;const box=await readBox(),f=box&&canFace()?await readFace():null,face=f&&f.salt===box.salt;if(data)return;
  app.innerHTML=`<div class="c" style="padding-top:30px"><div style="font-size:56px" aria-hidden="true">🔐</div><h1>Mi Bóveda</h1><div class="m">Tus claves, cifradas en este teléfono.</div></div>
  ${face?'<button class="btn" id="fid">Entrar con Face ID</button>':''}
  <form id="entry" style="display:flex;flex-direction:column;gap:12px">
@@ -84,7 +86,7 @@ async function start(){
   if(!box){if(pw.length<10)return toast('Mínimo 10 caracteres');if(pw!==$('#pw2').value)return toast('Las dos claves no son iguales')}
   if(!window.crypto||!crypto.subtle)return toast('Este navegador no permite cifrar');
   btn.disabled=true;btn.textContent='Un momento…';
-  try{if(box){const r=await open_(box,pw);key=r.k;salt=r.s;data=migrate(r.obj)}else{salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pw,salt);data=migrate(fresh());await save()}view={n:'inicio'};render()}
+  try{if(box){const r=await open_(box,pw);key=r.k;salt=r.s;data=migrate(r.obj)}else{salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pw,salt);data=migrate(fresh());await save()}afterOpen()}
   catch(err){toast('Clave incorrecta');btn.disabled=false;btn.textContent='Abrir'}};
 }
 
@@ -94,20 +96,20 @@ const sbtn=(label,attrs,del)=>`<button class="${del?'del':''}" ${attrs}>${label}
 const restoreBtn=t=>`<label class="sec" style="display:flex;align-items:center;justify-content:center;color:#EEF3F7">${t}<input type="file" id="restore" accept=".json,application/json" hidden></label>`;
 function needPw(text,then){over(`<form class="card" id="np"><div>${text}</div><label>Escribe tu clave maestra<input id="npw" type="password" autocomplete="off" required></label><div class="row"><button type="button" class="sec" data-a="no">Cancelar</button><button class="btn" id="ngo">Continuar</button></div></form>`);
  $('#np').onsubmit=async e=>{e.preventDefault();const b=$('#ngo');b.disabled=true;b.textContent='Un momento…';try{await chain;await open_(await readBox(),$('#npw').value)}catch(x){toast('Clave incorrecta');b.disabled=false;b.textContent='Continuar';return}if(data)then()}}
-const itemBtn=i=>swipe(`<button class="item front" data-a="ver" data-id="${i.id}"><span><b>${esc(i.titulo)}</b><small class="m">${esc(catOf(i.cat).nombre)}${i.campos.usuario?' · '+esc(i.campos.usuario):''}</small></span>›</button>`,sbtn('Editar',`data-a="swedit" data-id="${i.id}"`)+sbtn('Borrar',`data-a="swdel" data-id="${i.id}"`,1));
+const itemBtn=(i,where)=>swipe(`<button class="item front" data-a="ver" data-id="${i.id}"><span><b>${esc(i.titulo)}</b><small class="m">${where===true?esc(i.espacio)+' · ':''}${esc(catOf(i.cat).nombre)}${i.campos.usuario?' · '+esc(i.campos.usuario):''}</small></span>›</button>`,sbtn('Editar',`data-a="swedit" data-id="${i.id}"`)+sbtn('Borrar',`data-a="swdel" data-id="${i.id}"`,1));
 const spaceBar=()=>`<div class="chips">${data.folders.map((f,n)=>`<button class="${space===f?'btn':'sec'}" data-a="space" data-n="${n}">${esc(f)}</button>`).join('')}<button class="sec plus" data-a="addfolder" aria-label="Añadir carpeta">+</button></div>`;
 function results(){const t=q.trim().toLowerCase(),mine=data.items.filter(i=>i.espacio===space);
- if(t){const r=mine.filter(i=>(i.titulo+' '+(i.campos.usuario||'')+' '+catOf(i.cat).nombre).toLowerCase().includes(t));return r.map(itemBtn).join('')||'<div class="m c">Nada encontrado</div>'}
+ if(t){const r=data.items.filter(i=>(i.titulo+' '+(i.campos.usuario||'')+' '+catOf(i.cat).nombre).toLowerCase().includes(t));return r.map(i=>itemBtn(i,true)).join('')||'<div class="m c">Nada encontrado</div>'}
  const near=alerts().filter(a=>days(a.d)>=0&&days(a.d)<=30),fav=mine.filter(i=>i.fav);
  return `${near.map(a=>`<div class="card soon"><b>⏰ ${esc(a.t)}</b><span class="m">${nice(a.d)} ${esc(a.h||'')} · ${when(days(a.d))}</span></div>`).join('')}
  <div class="grid">${data.cats.map(c=>`<button class="tile" data-a="cat" data-v="${c.id}">${esc(c.nombre)}<small>${mine.filter(i=>i.cat===c.id).length}</small></button>`).join('')}<button class="tile" data-a="addcat" style="border:1px dashed #33465A;background:none">+ Categoría</button></div>
  <button class="sec" data-a="tab" data-v="org">Editar carpetas y categorías</button>
- ${fav.length?'<h2>Favoritas</h2>'+fav.map(itemBtn).join(''):''}`}
+ ${fav.length?'<h2>Favoritas</h2>'+fav.map(i=>itemBtn(i)).join(''):''}`}
 function render(){
  if(!data)return start();
  const v=view;let h='';
- if(v.n==='inicio')h=`<div class="row"><h1>Mi Bóveda</h1><button class="sec" style="flex:none" data-a="lock">Bloquear</button></div>${spaceBar()}<input id="q" type="search" placeholder="Buscar" aria-label="Buscar" value="${esc(q)}"><div id="res" style="display:flex;flex-direction:column;gap:12px">${results()}</div><button class="btn" data-a="new">+ Nueva</button>`;
- if(v.n==='cat'){const c=catOf(v.t),l=data.items.filter(i=>i.espacio===space&&i.cat===c.id);h=`<button class="sec" style="align-self:flex-start" data-a="tab" data-v="inicio">‹ Inicio</button><h1>${esc(c.nombre)}</h1><div class="m">${esc(space)}</div>${l.map(itemBtn).join('')||'<div class="m c">Todavía no hay nada</div>'}<button class="btn" data-a="new" data-v="${c.id}">+ Añadir</button>`}
+ if(v.n==='inicio')h=`<div class="row"><h1>Mi Bóveda</h1><button class="sec" style="flex:none" data-a="lock">Bloquear</button></div>${spaceBar()}<input id="q" type="search" placeholder="Buscar en todas las carpetas" aria-label="Buscar en todas las carpetas" value="${esc(q)}"><div id="res" style="display:flex;flex-direction:column;gap:12px">${results()}</div><button class="btn" data-a="new">+ Nueva</button>`;
+ if(v.n==='cat'){const c=catOf(v.t),l=data.items.filter(i=>i.espacio===space&&i.cat===c.id);h=`<button class="sec" style="align-self:flex-start" data-a="tab" data-v="inicio">‹ Inicio</button><h1>${esc(c.nombre)}</h1><div class="m">${esc(space)}</div>${l.map(i=>itemBtn(i)).join('')||'<div class="m c">Todavía no hay nada</div>'}<button class="btn" data-a="new" data-v="${c.id}">+ Añadir</button>`}
  if(v.n==='ver'){const i=data.items.find(x=>x.id===v.id);if(!i){view={n:'inicio'};return render()}
   h=`<button class="sec" style="align-self:flex-start" data-a="cat" data-v="${i.cat}">‹ ${esc(catOf(i.cat).nombre)}</button><h1>${esc(i.titulo)}</h1>
   ${i.fotos.map((p,n)=>`<button data-a="zoom" data-n="${n}" style="border:0;background:none;padding:0" aria-label="Ver foto en grande"><img class="ph" src="${p}" alt="Foto ${n+1}"></button>`).join('')}
@@ -143,7 +145,7 @@ function render(){
  enter([v.n,v.t,v.id,space].join('|'));
  const nav=$('#nav');nav.hidden=v.n==='form';nav.innerHTML=[['inicio','Claves'],['avisos','Avisos'],['lugares','Lugares'],['ajustes','Ajustes']].map(([k,t])=>`<button data-a="tab" data-v="${k}" class="${v.n===k||(k==='inicio'&&['cat','ver','org'].includes(v.n))?'on':''}">${t}</button>`).join('');
  if(v.n==='inicio')$('#q').oninput=e=>{q=e.target.value;$('#res').innerHTML=results()};
- if(v.n==='form'){$('#f').onsubmit=e=>{e.preventDefault();grab();if(!form.titulo.trim())return toast('Falta el nombre');const {nuevo,...i}=form;i.extra=i.extra.filter(x=>x.v).map(x=>({...x,l:x.l.trim()||'Campo'}));const n=data.items.findIndex(x=>x.id===i.id);n<0?data.items.push(i):data.items[n]=i;space=i.espacio;form=null;save();go({n:'ver',id:i.id});toast('Guardado y cifrado')};
+ if(v.n==='form'){$('#f').onsubmit=e=>{e.preventDefault();grab();if(!form.titulo.trim())return toast('Falta el nombre');const {nuevo,...i}=form;i.extra=i.extra.filter(x=>x.v).map(x=>({...x,l:x.l.trim()||'Campo'}));const n=data.items.findIndex(x=>x.id===i.id);n<0?data.items.push(i):data.items[n]=i;space=i.espacio;data.last=space;delete data.draft;form=null;save();go({n:'ver',id:i.id});toast('Guardado y cifrado')};
   $('#fcat').onchange=()=>{grab();render()};document.querySelectorAll('[data-xs]').forEach(c=>c.onchange=()=>{grab();render()});
   const ph=$('#fphoto');if(ph)ph.onchange=async()=>{const file=ph.files[0];if(!file)return;grab();const mine=form;try{const p=await shrink(file);if(form===mine){form.fotos.push(p);render()}}catch(e){toast('No se pudo leer la foto')}}}
  if(v.n==='avisos')$('#av').onsubmit=e=>{e.preventDefault();data.avisos.push({id:id(),titulo:$('#at').value,fecha:$('#ad').value,hora:$('#ah').value});save();render()};
@@ -203,7 +205,7 @@ document.addEventListener('click',async e=>{
  if(a==='swedit'){form=JSON.parse(JSON.stringify(data.items.find(x=>x.id===d.id)));view={n:'ver',id:d.id};return go({n:'form'})}
  if(a==='swdel'){const it=data.items.find(x=>x.id===d.id),row=b.closest('.sw');return ask('¿Borrar «'+it.titulo+'»?',()=>collapse(row,()=>{if(!data)return;data.items=data.items.filter(x=>x!==it);save();render()}))}
  if(a==='tab'){q='';return go({n:d.v})}
- if(a==='space'){space=data.folders[+d.n];return render()}
+ if(a==='space'){space=data.folders[+d.n];data.last=space;save();return render()}
  if(a==='addfolder')return addFolder();
  if(a==='addcat')return addCat();
  if(a==='ren')return rename(d.k,+d.n);
@@ -217,7 +219,7 @@ document.addEventListener('click',async e=>{
  if(a==='demo')return demo();
  if(a==='new'){const c=catOf(d.v||'web');form={nuevo:1,id:id(),espacio:space,cat:c.id,tipo:c.tpl,extra:[],titulo:'',campos:{},fotos:[],expira:'',fav:false};return go({n:'form'})}
  if(a==='edit'){form=JSON.parse(JSON.stringify(i));return go({n:'form'})}
- if(a==='cancel'){const f=form;form=null;return go(f.nuevo?{n:'inicio'}:{n:'ver',id:f.id})}
+ if(a==='cancel'){const f=form;form=null;if(data.draft){delete data.draft;save()}return go(f.nuevo?{n:'inicio'}:{n:'ver',id:f.id})}
  if(a==='del')return ask('¿Borrar «'+i.titulo+'»?',()=>{data.items=data.items.filter(x=>x!==i);save();go({n:'inicio'})});
  if(a==='show'){const s=$('#v-'+d.k);s.textContent=s.textContent==='••••••'?i.campos[d.k]:'••••••';return}
  if(a==='copy'){try{await navigator.clipboard.writeText(i.campos[d.k]);toast('Copiado')}catch(x){toast('No se pudo copiar')}return}
@@ -238,7 +240,7 @@ document.addEventListener('change',async e=>{if(e.target.id!=='restore'||!e.targ
  $('#rf').onsubmit=async ev=>{ev.preventDefault();try{const r=await open_(box,$('#rp').value);key=r.k;salt=r.s;data=migrate(r.obj);await writeBox(box);shut();go({n:'inicio'});toast('Copia restaurada')}catch(x){toast('Clave incorrecta o archivo dañado')}};
 });
 let hidden=0,idle=Date.now();
-document.addEventListener('visibilitychange',()=>{if(document.hidden)hidden=Date.now();else{if(data&&hidden&&Date.now()-hidden>=data.lockMin*60000&&(data.lockMin>0||view.n!=='form'))lock();hidden=0}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){saveDraft();hidden=Date.now()}else{if(data&&hidden&&Date.now()-hidden>=data.lockMin*60000&&(data.lockMin>0||view.n!=='form'))lock();hidden=0}});
 ['pointerdown','keydown'].forEach(n=>document.addEventListener(n,()=>idle=Date.now()));
 setInterval(()=>{if(data&&Date.now()-idle>5*60000)lock()},10000);
 start();

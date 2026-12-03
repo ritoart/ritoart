@@ -70,6 +70,8 @@ button:active,label.sec:active{transform:scale(.96)}
 .front{position:relative;touch-action:pan-y;transition:transform .28s cubic-bezier(.2,.8,.2,1);-webkit-user-select:none;user-select:none}
 .front.drag{transition:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+html{min-height:calc(100% + env(safe-area-inset-top))}
+#app{min-height:100vh}
 </style>
 </head>
 <body>

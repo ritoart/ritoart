@@ -24,7 +24,28 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 function idb(mode,fn){return new Promise((ok,no)=>{const r=indexedDB.open('mi-boveda',1);r.onupgradeneeded=()=>r.result.createObjectStore('s');r.onerror=()=>no(r.error);r.onsuccess=()=>{const t=r.result.transaction('s',mode),rq=fn(t.objectStore('s'));t.oncomplete=()=>{r.result.close();ok(rq.result)};t.onerror=t.onabort=()=>{r.result.close();no(t.error)}}})}
 async function readBox(){try{return await idb('readonly',s=>s.get('box'))||null}catch(e){persists=false;return memory}}
 async function writeBox(b){memory=b;try{await idb('readwrite',s=>s.put(b,'box'));persists=true}catch(e){persists=false}}
-async function wipeBox(){memory=null;try{await idb('readwrite',s=>s.delete('box'))}catch(e){}}
+async function wipeBox(){memory=null;try{await idb('readwrite',s=>s.delete('box'))}catch(e){}await faceOff()}
+
+/* ---- Face ID (llave de acceso con PRF) ---- */
+const canFace=()=>!!(window.PublicKeyCredential&&navigator.credentials);
+async function readFace(){try{return await idb('readonly',s=>s.get('face'))||null}catch(e){return null}}
+async function faceOff(){try{await idb('readwrite',s=>s.delete('face'))}catch(e){}}
+const rand=n=>crypto.getRandomValues(new Uint8Array(n));
+async function prfGet(credId,psalt){const c=await navigator.credentials.get({publicKey:{challenge:rand(32),allowCredentials:[{type:'public-key',id:credId}],userVerification:'required',extensions:{prf:{eval:{first:psalt}}}}});const out=c.getClientExtensionResults().prf?.results?.first;if(!out)throw new Error('sin-prf');return out}
+async function wrapKey(prf){const base=await crypto.subtle.importKey('raw',prf,'HKDF',false,['deriveKey']);return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(32),info:new TextEncoder().encode('mi-boveda-faceid')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function rawKey(pw,s){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);return new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:s,iterations:600000,hash:'SHA-256'},base,256))}
+async function faceFinish(raw,credId,psalt,prf,boxSalt){const iv=rand(12),w=await crypto.subtle.encrypt({name:'AES-GCM',iv},await wrapKey(prf),raw);raw.fill(0);await idb('readwrite',s=>s.put({salt:boxSalt,id:b64(credId),psalt:b64(psalt),iv:b64(iv),w:b64(w)},'face'))}
+async function faceUnlock(){const f=await readFace(),box=await readBox();if(!f||!box||f.salt!==box.salt)throw 0;const prf=await prfGet(un(f.id),un(f.psalt));const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(f.iv)},await wrapKey(prf),un(f.w));const k=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);new Uint8Array(raw).fill(0);const p=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(box.iv)},k,un(box.data));key=k;salt=un(box.salt);data=migrate(JSON.parse(new TextDecoder().decode(p)));view={n:'inicio'};render()}
+function faceSetup(){over(`<form class="card" id="fs"><b>Activar Face ID</b><label>Escribe tu clave maestra<input id="fpw" type="password" autocomplete="off" required></label><div class="m">La clave maestra sigue siendo necesaria como respaldo. Quien pueda desbloquear tu iPhone con Face ID o su código podrá abrir la bóveda.</div><div class="row"><button type="button" class="sec" data-a="no">Cancelar</button><button class="btn" id="fgo">Continuar</button></div></form>`);
+ $('#fs').onsubmit=async e=>{e.preventDefault();const pw=$('#fpw').value,btn=$('#fgo');btn.disabled=true;btn.textContent='Un momento…';let raw,box;
+  try{await chain;box=await readBox();await open_(box,pw);raw=await rawKey(pw,un(box.salt))}catch(x){toast('Clave incorrecta');btn.disabled=false;btn.textContent='Continuar';return}
+  over(`<div class="card"><b>Último paso</b><div class="m">Pulsa el botón y confirma con Face ID. Si lo pide dos veces, es normal.</div><div class="row"><button class="sec" data-a="no">Cancelar</button><button class="btn" id="fmk">Usar Face ID</button></div></div>`);
+  let made=null;
+  $('#fmk').onclick=async()=>{const b=$('#fmk');b.disabled=true;
+   try{if(!made){const psalt=rand(32);const c=await navigator.credentials.create({publicKey:{challenge:rand(32),rp:{name:'Mi Bóveda'},user:{id:rand(16),name:'Mi Bóveda',displayName:'Mi Bóveda'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'required',userVerification:'required'},extensions:{prf:{eval:{first:psalt}}}}});
+      const res=c.getClientExtensionResults().prf;made={id:new Uint8Array(c.rawId),psalt,prf:res?.results?.first};if(!made.prf&&res&&res.enabled===false)throw new Error('sin-prf')}
+    const prf=made.prf||await prfGet(made.id,made.psalt);if(!data)return;await faceFinish(raw,made.id,made.psalt,prf,box.salt);shut();render();toast('Face ID activado')}
+   catch(x){b.disabled=false;if(x.message==='sin-prf'){shut();toast('Este iPhone no permite usar Face ID aquí. Sigue con tu clave.')}else if(made){b.textContent='Confirmar otra vez'}else toast('No se activó Face ID')}}}}
 
 /* ---- cifrado ---- */
 const b64=u=>{let s='';const a=new Uint8Array(u);for(let i=0;i<a.length;i+=32768)s+=String.fromCharCode(...a.subarray(i,i+32768));return btoa(s)};
@@ -48,8 +69,9 @@ function alerts(){return [...data.avisos.map(a=>({t:a.titulo,d:a.fecha,h:a.hora,
 
 /* ---- entrada ---- */
 async function start(){
- $('#nav').hidden=true;const box=await readBox();if(data)return;
+ $('#nav').hidden=true;const box=await readBox(),f=box&&canFace()?await readFace():null,face=f&&f.salt===box.salt;if(data)return;
  app.innerHTML=`<div class="c" style="padding-top:30px"><div style="font-size:56px" aria-hidden="true">🔐</div><h1>Mi Bóveda</h1><div class="m">Tus claves, cifradas en este teléfono.</div></div>
+ ${face?'<button class="btn" id="fid">Entrar con Face ID</button>':''}
  <form id="entry" style="display:flex;flex-direction:column;gap:12px">
  <label>${box?'Clave maestra':'Crea tu clave maestra (mínimo 10 caracteres)'}<input id="pw" type="password" autocomplete="off" required></label>
  ${box?'':'<label>Repítela<input id="pw2" type="password" autocomplete="off" required></label>'}
@@ -58,6 +80,7 @@ async function start(){
  <label class="sec" style="display:flex;align-items:center;justify-content:center;color:#EEF3F7">Restaurar desde una copia<input type="file" id="restore" accept=".json,application/json" hidden></label>
  ${box?'<button class="sec bad" data-a="wipe">Borrar la bóveda y empezar de nuevo</button>':''}`;
  lastKey='';enter('entrada');
+ if(face)$('#fid').onclick=async()=>{try{await faceUnlock()}catch(x){toast('No se pudo con Face ID. Usa tu clave.')}};
  $('#entry').onsubmit=async e=>{e.preventDefault();const pw=$('#pw').value,btn=$('#go');
   if(!box){if(pw.length<10)return toast('Mínimo 10 caracteres');if(pw!==$('#pw2').value)return toast('Las dos claves no son iguales')}
   if(!window.crypto||!crypto.subtle)return toast('Este navegador no permite cifrar');
@@ -109,10 +132,11 @@ function render(){
  if(v.n==='lugares')h=`<h1>Lugares importantes</h1>${data.lugares.map(p=>swipe(`<div class="card front"><b>${esc(p.nombre)}</b><span class="m">${esc(p.dir)}</span>${p.tel?`<a href="tel:${esc(p.tel.replace(/[^\d+]/g,''))}">${esc(p.tel)}</a>`:''}<span style="white-space:pre-wrap;font-size:14px">${esc(p.horas)}</span>${/^https:\/\//.test(p.web||'')?`<a href="${esc(p.web)}" target="_blank" rel="noopener noreferrer">Ver la web</a>`:''}<button class="sec bad" data-a="delpl" data-id="${p.id}">Borrar</button></div>`,sbtn('Borrar',`data-a="delpl" data-id="${p.id}"`,1))).join('')}
   <h2>Añadir lugar</h2><form id="pl" style="display:flex;flex-direction:column;gap:12px"><label>Nombre<input id="pn" required></label><label>Dirección<input id="pd"></label><label>Teléfono<input id="pt" type="tel"></label><label>Horarios<textarea id="ph"></textarea></label><label>Web (https://…)<input id="pw_"></label><button class="btn">Guardar lugar</button></form>`;
  if(v.n==='ajustes')h=`<h1>Ajustes</h1><label>Bloquear al salir de la app<select id="lk">${[[0,'Enseguida'],[1,'Después de 1 minuto'],[5,'Después de 5 minutos']].map(([n,t])=>`<option value="${n}" ${data.lockMin===n?'selected':''}>${t}</option>`).join('')}</select></label>
+  <h2>Face ID</h2>${canFace()?'<div id="facebox" style="display:flex;flex-direction:column"></div>':'<div class="m">No disponible en este navegador.</div>'}
   <h2>Copia de seguridad</h2><div class="m">El archivo sale cifrado y solo se abre con tu clave maestra.</div>${dl?'<button class="btn" data-a="backup">Guardar copia cifrada</button>':'<div class="warn">La descarga no está disponible en esta vista.</div>'}
   <div class="m">Para restaurar: pulsa Bloquear y elige «Restaurar desde una copia».</div>
   <button class="sec" data-a="lock">Bloquear ahora</button><button class="sec bad" data-a="wipe">Borrar toda la bóveda</button>
-  <div class="warn">Los datos solo están en este teléfono. Si borras la app o el teléfono se pierde, solo los recuperas con una copia. Face ID todavía no está.</div>`;
+  <div class="warn">Los datos solo están en este teléfono. Si borras la app o el teléfono se pierde, solo los recuperas con una copia.</div>`;
  app.innerHTML=h;opened=sw=null;
  enter([v.n,v.t,v.id,space].join('|'));
  const nav=$('#nav');nav.hidden=v.n==='form';nav.innerHTML=[['inicio','Claves'],['avisos','Avisos'],['lugares','Lugares'],['ajustes','Ajustes']].map(([k,t])=>`<button data-a="tab" data-v="${k}" class="${v.n===k||(k==='inicio'&&['cat','ver','org'].includes(v.n))?'on':''}">${t}</button>`).join('');
@@ -122,6 +146,7 @@ function render(){
   const ph=$('#fphoto');if(ph)ph.onchange=async()=>{const file=ph.files[0];if(!file)return;grab();const mine=form;try{const p=await shrink(file);if(form===mine){form.fotos.push(p);render()}}catch(e){toast('No se pudo leer la foto')}}}
  if(v.n==='avisos')$('#av').onsubmit=e=>{e.preventDefault();data.avisos.push({id:id(),titulo:$('#at').value,fecha:$('#ad').value,hora:$('#ah').value});save();render()};
  if(v.n==='lugares')$('#pl').onsubmit=e=>{e.preventDefault();data.lugares.push({id:id(),nombre:$('#pn').value,dir:$('#pd').value,tel:$('#pt').value,horas:$('#ph').value,web:$('#pw_').value.trim()});save();render()};
+ if(v.n==='ajustes'&&canFace())readFace().then(f=>{const el=$('#facebox');if(el)el.innerHTML=f&&b64(salt)===f.salt?'<button class="sec" data-a="faceoff">Desactivar Face ID</button>':'<button class="btn" data-a="faceon">Activar Face ID</button>'});
  if(v.n==='ajustes')$('#lk').onchange=e=>{data.lockMin=+e.target.value;save()};
 }
 function dialog(html,ok){over(`<form class="card" id="dg">${html}<div class="row"><button type="button" class="sec" data-a="no">Cancelar</button><button class="btn">Aceptar</button></div></form>`);$('#dg').onsubmit=e=>{e.preventDefault();if(ok()!==false){shut();save();render()}}}
@@ -145,6 +170,14 @@ document.addEventListener('pointermove',e=>{if(!sw)return;const dx=e.clientX-sw.
 function release(cancel){if(!sw)return;const {f,on,cur}=sw;sw=null;if(!on)return;noClick=Date.now();f.classList.remove('drag');const w=f.parentNode.querySelector('.acts').offsetWidth;if(!cancel&&cur<-w/2){setX(f,-w);opened=f}else{setX(f,0);if(opened===f)opened=null}}
 document.addEventListener('pointerup',()=>release(false));document.addEventListener('pointercancel',()=>release(true));
 document.addEventListener('click',e=>{const f=e.target.closest('.front');if(!f)return;if(Date.now()-noClick<400||opened===f){e.stopPropagation();e.preventDefault();if(Date.now()-noClick>=400)closeRow()}},true);
+const TABS=['inicio','avisos','lugares','ajustes'];
+function swipeNav(dir){const v=view;
+ if(v.n==='cat'||v.n==='org'){q='';return go({n:'inicio'})}
+ if(v.n==='ver'){const i=data.items.find(x=>x.id===v.id);return go(i?{n:'cat',t:i.cat}:{n:'inicio'})}
+ const n=TABS.indexOf(v.n);if(n<0)return;const next=TABS[n-dir];if(next){q='';go({n:next})}}
+let tn=null;
+document.addEventListener('touchstart',e=>{tn=null;if(!data||e.touches.length!==1||$('#over').style.display==='flex'||e.target.closest('input,textarea,select,nav'))return;const f=e.target.closest('.front');if(f&&f.style.transform)return;const t=e.touches[0];tn={x:t.clientX,y:t.clientY,at:Date.now(),f}},{passive:true});
+document.addEventListener('touchend',e=>{if(!tn||!data)return;const s0=tn;tn=null;const t=e.changedTouches[0],dx=t.clientX-s0.x,dy=t.clientY-s0.y;if(Date.now()-s0.at>800||Math.abs(dx)<80||Math.abs(dy)>Math.abs(dx)*.6||(s0.f&&dx<0))return;swipeNav(dx>0?1:-1)},{passive:true});
 function go(v){view=v;render();scrollTo(0,0)}
 function grab(){form.espacio=$('#fesp').value;form.titulo=$('#ftit').value;form.expira=$('#fexp').value;form.fav=$('#ffav').checked;form.extra.forEach((x,n)=>{x.l=document.querySelector(`[data-xl="${n}"]`).value;x.v=document.querySelector(`[data-xv="${n}"]`).value;x.s=document.querySelector(`[data-xs="${n}"]`).checked});document.querySelectorAll('[data-f]').forEach(e=>form.campos[e.dataset.f]=e.value);form.cat=$('#fcat').value;form.tipo=catOf(form.cat).tpl}
 function shrink(file){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const k=Math.min(1,1400/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.82))};im.onerror=()=>{URL.revokeObjectURL(u);no()};im.src=u})}
@@ -162,6 +195,8 @@ document.addEventListener('click',async e=>{
  if(!data)return;
  const i=data.items.find(x=>x.id===view.id);
  if(a==='lock')return lock();
+ if(a==='faceon')return faceSetup();
+ if(a==='faceoff'){await faceOff();render();return toast('Face ID desactivado')}
  if(a==='swedit'){form=JSON.parse(JSON.stringify(data.items.find(x=>x.id===d.id)));view={n:'ver',id:d.id};return go({n:'form'})}
  if(a==='swdel'){const it=data.items.find(x=>x.id===d.id),row=b.closest('.sw');return ask('¿Borrar «'+it.titulo+'»?',()=>collapse(row,()=>{if(!data)return;data.items=data.items.filter(x=>x!==it);save();render()}))}
  if(a==='tab'){q='';return go({n:d.v})}

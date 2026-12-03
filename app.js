@@ -77,8 +77,7 @@ async function start(){
  ${box?'':'<label>Repítela<input id="pw2" type="password" autocomplete="off" required></label>'}
  <button class="btn" id="go">${box?'Abrir':'Crear mi bóveda'}</button></form>
  <div class="warn">Si olvidas la clave maestra, nadie puede recuperar tus datos.</div>
- <label class="sec" style="display:flex;align-items:center;justify-content:center;color:#EEF3F7">Restaurar desde una copia<input type="file" id="restore" accept=".json,application/json" hidden></label>
- ${box?'<button class="sec bad" data-a="wipe">Borrar la bóveda y empezar de nuevo</button>':''}`;
+ ${box?'':restoreBtn('Restaurar desde una copia')}`;
  lastKey='';enter('entrada');
  if(face)$('#fid').onclick=async()=>{try{await faceUnlock()}catch(x){toast('No se pudo con Face ID. Usa tu clave.')}};
  $('#entry').onsubmit=async e=>{e.preventDefault();const pw=$('#pw').value,btn=$('#go');
@@ -92,6 +91,9 @@ async function start(){
 /* ---- pantallas ---- */
 const swipe=(front,acts)=>`<div class="sw"><div class="acts">${acts}</div>${front}</div>`;
 const sbtn=(label,attrs,del)=>`<button class="${del?'del':''}" ${attrs}>${label}</button>`;
+const restoreBtn=t=>`<label class="sec" style="display:flex;align-items:center;justify-content:center;color:#EEF3F7">${t}<input type="file" id="restore" accept=".json,application/json" hidden></label>`;
+function needPw(text,then){over(`<form class="card" id="np"><div>${text}</div><label>Escribe tu clave maestra<input id="npw" type="password" autocomplete="off" required></label><div class="row"><button type="button" class="sec" data-a="no">Cancelar</button><button class="btn" id="ngo">Continuar</button></div></form>`);
+ $('#np').onsubmit=async e=>{e.preventDefault();const b=$('#ngo');b.disabled=true;b.textContent='Un momento…';try{await chain;await open_(await readBox(),$('#npw').value)}catch(x){toast('Clave incorrecta');b.disabled=false;b.textContent='Continuar';return}if(data)then()}}
 const itemBtn=i=>swipe(`<button class="item front" data-a="ver" data-id="${i.id}"><span><b>${esc(i.titulo)}</b><small class="m">${esc(catOf(i.cat).nombre)}${i.campos.usuario?' · '+esc(i.campos.usuario):''}</small></span>›</button>`,sbtn('Editar',`data-a="swedit" data-id="${i.id}"`)+sbtn('Borrar',`data-a="swdel" data-id="${i.id}"`,1));
 const spaceBar=()=>`<div class="chips">${data.folders.map((f,n)=>`<button class="${space===f?'btn':'sec'}" data-a="space" data-n="${n}">${esc(f)}</button>`).join('')}<button class="sec plus" data-a="addfolder" aria-label="Añadir carpeta">+</button></div>`;
 function results(){const t=q.trim().toLowerCase(),mine=data.items.filter(i=>i.espacio===space);
@@ -134,7 +136,7 @@ function render(){
  if(v.n==='ajustes')h=`<h1>Ajustes</h1><label>Bloquear al salir de la app<select id="lk">${[[0,'Enseguida'],[1,'Después de 1 minuto'],[5,'Después de 5 minutos']].map(([n,t])=>`<option value="${n}" ${data.lockMin===n?'selected':''}>${t}</option>`).join('')}</select></label>
   <h2>Face ID</h2>${canFace()?'<div id="facebox" style="display:flex;flex-direction:column"></div>':'<div class="m">No disponible en este navegador.</div>'}
   <h2>Copia de seguridad</h2><div class="m">El archivo sale cifrado y solo se abre con tu clave maestra.</div>${dl?'<button class="btn" data-a="backup">Guardar copia cifrada</button>':'<div class="warn">La descarga no está disponible en esta vista.</div>'}
-  <div class="m">Para restaurar: pulsa Bloquear y elige «Restaurar desde una copia».</div>
+  <button class="sec" data-a="askrestore">Restaurar desde una copia</button>
   <button class="sec" data-a="lock">Bloquear ahora</button><button class="sec bad" data-a="wipe">Borrar toda la bóveda</button>
   <div class="warn">Los datos solo están en este teléfono. Si borras la app o el teléfono se pierde, solo los recuperas con una copia.</div>`;
  app.innerHTML=h;opened=sw=null;
@@ -191,8 +193,9 @@ async function download(filename,text){try{await dl.save({filename,data:text})}c
 document.addEventListener('click',async e=>{
  const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,d=b.dataset;
  if(a==='no')return shut();if(a==='si'){const f=yes;shut();return f&&f()}if(a==='shut')return shut();
- if(a==='wipe')return ask('Se borrará todo lo guardado en esta bóveda. No se puede deshacer. ¿Seguro?',async()=>{await chain;await wipeBox();lock()});
  if(!data)return;
+ if(a==='wipe')return needPw('Borrar toda la bóveda',()=>ask('Se borrará todo lo guardado en esta bóveda. No se puede deshacer. ¿Seguro?',async()=>{if(!data)return;await chain;await wipeBox();lock()}));
+ if(a==='askrestore')return needPw('Restaurar reemplaza lo que hay ahora.',()=>over(`<div class="card">${restoreBtn('Elegir el archivo de la copia')}<button class="sec" data-a="no">Cancelar</button></div>`));
  const i=data.items.find(x=>x.id===view.id);
  if(a==='lock')return lock();
  if(a==='faceon')return faceSetup();
@@ -229,6 +232,7 @@ document.addEventListener('click',async e=>{
  if(a==='backup'){await chain;return download('mi-boveda-copia-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(await seal(key,salt,data)))}
 });
 document.addEventListener('change',async e=>{if(e.target.id!=='restore'||!e.target.files[0])return;let box;
+ if(!data&&await readBox())return;
  try{box=JSON.parse(await e.target.files[0].text());if(box.app!=='mi-boveda'||!box.data)throw 0}catch(x){return toast('Ese archivo no es una copia de Mi Bóveda')}
  over(`<form class="card" id="rf"><label>Clave maestra de esa copia<input id="rp" type="password" autocomplete="off" required></label><div class="m">Reemplaza lo que haya ahora en esta app.</div><div class="row"><button type="button" class="sec" data-a="no">Cancelar</button><button class="btn">Restaurar</button></div></form>`);
  $('#rf').onsubmit=async ev=>{ev.preventDefault();try{const r=await open_(box,$('#rp').value);key=r.k;salt=r.s;data=migrate(r.obj);await writeBox(box);shut();go({n:'inicio'});toast('Copia restaurada')}catch(x){toast('Clave incorrecta o archivo dañado')}};

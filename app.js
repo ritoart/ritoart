@@ -8,8 +8,13 @@ const TYPES={tarjeta:['Tarjetas',[['numero','Número',1],['titular','Titular'],[
  web:['Páginas web',[['url','Dirección web'],['usuario','Usuario'],['clave','Contraseña',1],['pin','PIN',1],['nota','Nota',0,1]]],
  doc:['Documentos y carnés',[['codigo','Número o código'],['nota','Nota',0,1]]]};
 const FIELDS=Object.fromEntries(Object.values(TYPES).flatMap(t=>t[1].map(f=>[f[0],f])));
-const fieldsOf=i=>{const base=TYPES[i.tipo][1];return [...base,...Object.keys(i.campos).filter(k=>i.campos[k]&&!base.some(f=>f[0]===k)).map(k=>FIELDS[k])]};
-function migrate(d){d.folders=d.folders||['Personal','Iglesia'];d.cats=d.cats||Object.entries(TYPES).map(([k,t])=>({id:k,nombre:t[0],tpl:k}));d.items.forEach(i=>{i.cat=i.cat||i.tipo;i.extra=i.extra||[]});space=d.folders.includes(d.last)?d.last:d.folders.includes(space)?space:d.folders[0];return d}
+const defFields=t=>TYPES[t][1].map(([k,l,sec,long])=>({k,l,s:!!sec,long:!!long}));
+const fieldsOf=i=>{const c=catOf(i.cat),base=c.fields.filter(f=>!f.off),all=[...c.fields,...data.cats.flatMap(x=>x.fields)];
+ const more=Object.keys(i.campos).filter(k=>i.campos[k]&&!base.some(f=>f.k===k)).map(k=>all.find(f=>f.k===k)||(FIELDS[k]?{k,l:FIELDS[k][1],s:!!FIELDS[k][2],long:!!FIELDS[k][3]}:{k,l:'Campo',s:true}));
+ return [...base,...more].map(f=>[f.k,f.l,f.s,f.long])};
+const opt=(c,o)=>c.opts[o]!==false;
+const OPTS=[['fotos','Añadir fotos'],['vence','Fecha de vencimiento'],['fav','Marcar como favorita'],['gen','Generar contraseña segura'],['extra','Botón «Añadir campo» en cada clave']];
+function migrate(d){d.folders=d.folders||['Personal','Iglesia'];d.cats=d.cats||Object.entries(TYPES).map(([k,t])=>({id:k,nombre:t[0],tpl:k}));d.items.forEach(i=>{i.cat=i.cat||i.tipo;i.extra=i.extra||[]});d.cats.forEach(c=>{c.fields=c.fields||defFields(c.tpl);c.opts=c.opts||{}});space=d.folders.includes(d.last)?d.last:d.folders.includes(space)?space:d.folders[0];return d}
 const catOf=c=>data.cats.find(x=>x.id===c)||data.cats[0];
 const CCSI={id:'ccsi',nombre:'CCSI · Centre de Contact Suisses-Immigrés',dir:'Route des Acacias 25, 1227 Les Acacias',tel:'022 304 48 60',web:'https://ccsi.ch/horaires/',horas:'Ventanilla y teléfono\nLun, mié, jue: 9:30–12:30 y 13:30–17:00\nMartes: 13:30–17:00\nViernes: 9:30–12:30\nSolo teléfono (lun, mié, jue, vie): 8:30–9:30\n(ccsi.ch/horaires, consultado 03.12.2026)'};
 const fresh=()=>({items:[],avisos:[],lugares:[{...CCSI}],lockMin:1});
@@ -121,29 +126,36 @@ function render(){
   <label>Categoría<select id="fcat">${data.cats.map(c=>`<option value="${c.id}" ${f.cat===c.id?'selected':''}>${esc(c.nombre)}</option>`).join('')}</select></label>
   <label>Carpeta<select id="fesp">${data.folders.map(x=>`<option value="${esc(x)}" ${f.espacio===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
   <label>Nombre<input id="ftit" value="${esc(f.titulo)}" required autocomplete="off"></label>
-  ${fieldsOf(f).map(([k,l,sec,long])=>`<label>${l}${long?`<textarea data-f="${k}">${esc(f.campos[k])}</textarea>`:`<input data-f="${k}" value="${esc(f.campos[k])}" autocomplete="off" autocapitalize="off" ${sec?'type="password"':''}>`}</label>${k==='clave'?'<button type="button" class="sec" data-a="gen">Generar contraseña segura</button>':''}`).join('')}
+  ${fieldsOf(f).map(([k,l,sec,long])=>`<label>${l}${long?`<textarea data-f="${k}">${esc(f.campos[k])}</textarea>`:`<input data-f="${k}" value="${esc(f.campos[k])}" autocomplete="off" autocapitalize="off" ${sec?'type="password"':''}>`}</label>${k==='clave'&&opt(catOf(f.cat),'gen')?'<button type="button" class="sec" data-a="gen">Generar contraseña segura</button>':''}`).join('')}
   ${f.extra.map((x,n)=>`<div class="card"><label>Nombre del campo<input data-xl="${n}" value="${esc(x.l)}" placeholder="Ej.: PIN, PUK, pregunta secreta" autocomplete="off"></label><label>Valor<input data-xv="${n}" value="${esc(x.v)}" type="${x.s?'password':'text'}" autocomplete="off" autocapitalize="off"></label><label style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" data-xs="${n}" style="width:22px;min-height:22px" ${x.s?'checked':''}> Ocultar (secreto)</label><button type="button" class="sec bad" data-a="delx" data-n="${n}">Quitar campo</button></div>`).join('')}
-  <button type="button" class="sec" data-a="addx">+ Añadir campo (PIN u otro)</button>
-  <label>Fecha de vencimiento (opcional, crea un aviso)<input type="date" id="fexp" value="${esc(f.expira)}"></label>
+  ${opt(catOf(f.cat),'extra')?'<button type="button" class="sec" data-a="addx">+ Añadir campo (PIN u otro)</button>':''}
+  ${opt(catOf(f.cat),'vence')||f.expira?`<label>Fecha de vencimiento (opcional, crea un aviso)<input type="date" id="fexp" value="${esc(f.expira)}"></label>`:''}
   ${f.fotos.map((p,n)=>`<img class="ph" src="${p}" alt="Foto ${n+1}"><button type="button" class="sec bad" data-a="unphoto" data-n="${n}">Quitar foto ${n+1}</button>`).join('')}
-  ${f.fotos.length<4?'<label class="sec" style="display:flex;align-items:center;justify-content:center;color:#EEF3F7">📷 Añadir foto<input type="file" id="fphoto" accept="image/*" hidden></label>':''}
-  <label style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="ffav" style="width:22px;min-height:22px" ${f.fav?'checked':''}> Favorita</label>
+  ${f.fotos.length<4&&opt(catOf(f.cat),'fotos')?'<label class="sec" style="display:flex;align-items:center;justify-content:center;color:#EEF3F7">📷 Añadir foto<input type="file" id="fphoto" accept="image/*" hidden></label>':''}
+  ${opt(catOf(f.cat),'fav')||f.fav?`<label style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="ffav" style="width:22px;min-height:22px" ${f.fav?'checked':''}> Favorita</label>`:''}
   <div class="row"><button type="button" class="sec" data-a="cancel">Cancelar</button><button class="btn">Guardar</button></div></form>`}
- if(v.n==='org'){const rows=(list,kind)=>list.map((x,n)=>swipe(`<div class="card front"><b>${esc(kind==='f'?x:x.nombre)}</b><div class="row"><button class="sec" data-a="ren" data-k="${kind}" data-n="${n}">Cambiar nombre</button><button class="sec bad" data-a="rm" data-k="${kind}" data-n="${n}">Borrar</button></div></div>`,sbtn('Borrar',`data-a="rm" data-k="${kind}" data-n="${n}"`,1))).join('');
+ if(v.n==='org'){const rows=(list,kind)=>list.map((x,n)=>swipe(`<div class="card front"><b>${esc(kind==='f'?x:x.nombre)}</b>${kind==='c'?`<button class="btn" data-a="fields" data-id="${x.id}">Campos y opciones</button>`:''}<div class="row"><button class="sec" data-a="ren" data-k="${kind}" data-n="${n}">Cambiar nombre</button><button class="sec bad" data-a="rm" data-k="${kind}" data-n="${n}">Borrar</button></div></div>`,sbtn('Borrar',`data-a="rm" data-k="${kind}" data-n="${n}"`,1))).join('');
   h=`<button class="sec" style="align-self:flex-start" data-a="tab" data-v="inicio">‹ Inicio</button><h1>Organizar</h1><h2>Carpetas</h2>${rows(data.folders,'f')}<button class="btn" data-a="addfolder">+ Añadir carpeta</button><h2>Categorías</h2>${rows(data.cats,'c')}<button class="btn" data-a="addcat">+ Añadir categoría</button>`}
+ if(v.n==='campos'){const c=catOf(v.c),on=c.fields.filter(f=>!f.off),off=c.fields.filter(f=>f.off),chk='style="width:22px;min-height:22px"',lab='style="flex-direction:row;align-items:center;gap:10px;font-size:15px;color:#EEF3F7;min-height:40px"';
+  h=`<button class="sec" style="align-self:flex-start" data-a="tab" data-v="org">‹ Organizar</button><h1>${esc(c.nombre)}</h1><div class="m">Elige qué aparece al crear o editar en esta categoría. Lo que ya guardaste no se borra.</div><h2>Campos</h2>
+  ${on.map((f,n)=>`<div class="card"><b>${esc(f.l)}</b><label ${lab}><input type="checkbox" data-fs="${f.k}" ${chk} ${f.s?'checked':''}> Oculto (secreto)</label><div class="row">${n?`<button class="sec" style="flex:0 0 52px" data-a="fup" data-k="${f.k}" aria-label="Subir">↑</button>`:''}<button class="sec" data-a="fren" data-k="${f.k}">Renombrar</button><button class="sec bad" data-a="foff" data-k="${f.k}">Quitar</button></div></div>`).join('')||'<div class="m">Sin campos. Solo quedará el nombre.</div>'}
+  <button class="btn" data-a="fadd">+ Añadir campo</button>
+  ${off.length?`<h2>Quitados</h2>${off.map(f=>`<div class="card"><div class="row"><b>${esc(f.l)}</b><button class="sec" style="flex:none" data-a="fon" data-k="${f.k}">Volver a poner</button></div></div>`).join('')}`:''}
+  <h2>Otras opciones</h2><div class="card">${OPTS.map(([o,l])=>`<label ${lab}><input type="checkbox" data-op="${o}" ${chk} ${opt(c,o)?'checked':''}> ${l}</label>`).join('')}</div>`}
  if(v.n==='avisos'){const l=alerts();h=`<h1>Avisos</h1>${l.map(a=>((c)=>a.aid?swipe(c,sbtn('Borrar',`data-a="delav" data-id="${a.aid}"`,1)):c)(`<div class="card ${a.aid?'front ':''}${days(a.d)>=0&&days(a.d)<=30?'soon':''}"><b>${esc(a.t)}</b><span class="m">${nice(a.d)} ${esc(a.h||'')} · ${when(days(a.d))}</span><div class="row">${dl?`<button class="sec" data-a="ics" data-d="${a.d}" data-h="${esc(a.h||'')}" data-t="${esc(a.t)}">Al calendario</button>`:''}${a.aid?`<button class="sec bad" data-a="delav" data-id="${a.aid}">Borrar</button>`:`<button class="sec" data-a="ver" data-id="${a.iid}">Abrir</button>`}</div></div>`)).join('')||'<div class="m c">No hay avisos</div>'}
   <h2>Nuevo aviso</h2><form id="av" style="display:flex;flex-direction:column;gap:12px"><label>Título<input id="at" required></label><div class="row"><label>Fecha<input type="date" id="ad" required></label><label>Hora<input type="time" id="ah"></label></div><button class="btn">Añadir aviso</button></form><div class="m">Los avisos se ven al abrir la app. Para que suene el teléfono, pásalos al calendario con un título discreto.</div>`}
  if(v.n==='lugares')h=`<h1>Lugares importantes</h1>${data.lugares.map(p=>swipe(`<div class="card front"><b>${esc(p.nombre)}</b><span class="m">${esc(p.dir)}</span>${p.tel?`<a href="tel:${esc(p.tel.replace(/[^\d+]/g,''))}">${esc(p.tel)}</a>`:''}<span style="white-space:pre-wrap;font-size:14px">${esc(p.horas)}</span>${/^https:\/\//.test(p.web||'')?`<a href="${esc(p.web)}" target="_blank" rel="noopener noreferrer">Ver la web</a>`:''}<button class="sec bad" data-a="delpl" data-id="${p.id}">Borrar</button></div>`,sbtn('Borrar',`data-a="delpl" data-id="${p.id}"`,1))).join('')}
   <h2>Añadir lugar</h2><form id="pl" style="display:flex;flex-direction:column;gap:12px"><label>Nombre<input id="pn" required></label><label>Dirección<input id="pd"></label><label>Teléfono<input id="pt" type="tel"></label><label>Horarios<textarea id="ph"></textarea></label><label>Web (https://…)<input id="pw_"></label><button class="btn">Guardar lugar</button></form>`;
  if(v.n==='ajustes')h=`<h1>Ajustes</h1><label>Bloquear al salir de la app<select id="lk">${[[0,'Enseguida'],[1,'Después de 1 minuto'],[5,'Después de 5 minutos']].map(([n,t])=>`<option value="${n}" ${data.lockMin===n?'selected':''}>${t}</option>`).join('')}</select></label>
   <h2>Face ID</h2>${canFace()?'<div id="facebox" style="display:flex;flex-direction:column"></div>':'<div class="m">No disponible en este navegador.</div>'}
+  <h2>Organizar</h2><button class="sec" data-a="tab" data-v="org">Carpetas, categorías y campos</button>
   <h2>Copia de seguridad</h2><div class="m">El archivo sale cifrado y solo se abre con tu clave maestra.</div>${dl?'<button class="btn" data-a="backup">Guardar copia cifrada</button>':'<div class="warn">La descarga no está disponible en esta vista.</div>'}
   <button class="sec" data-a="askrestore">Restaurar desde una copia</button>
   <button class="sec" data-a="lock">Bloquear ahora</button><button class="sec bad" data-a="wipe">Borrar toda la bóveda</button>
   <div class="warn">Los datos solo están en este teléfono. Si borras la app o el teléfono se pierde, solo los recuperas con una copia.</div>`;
  app.innerHTML=h;opened=sw=null;
- enter([v.n,v.t,v.id,space].join('|'));
- const nav=$('#nav');nav.hidden=v.n==='form';nav.innerHTML=[['inicio','Claves'],['avisos','Avisos'],['lugares','Lugares'],['ajustes','Ajustes']].map(([k,t])=>`<button data-a="tab" data-v="${k}" class="${v.n===k||(k==='inicio'&&['cat','ver','org'].includes(v.n))?'on':''}">${t}</button>`).join('');
+ enter([v.n,v.t,v.id,v.c,space].join('|'));
+ const nav=$('#nav');nav.hidden=v.n==='form';nav.innerHTML=[['inicio','Claves'],['avisos','Avisos'],['lugares','Lugares'],['ajustes','Ajustes']].map(([k,t])=>`<button data-a="tab" data-v="${k}" class="${v.n===k||(k==='inicio'&&['cat','ver','org','campos'].includes(v.n))?'on':''}">${t}</button>`).join('');
  if(v.n==='inicio')$('#q').oninput=e=>{q=e.target.value;$('#res').innerHTML=results()};
  if(v.n==='form'){$('#f').onsubmit=e=>{e.preventDefault();grab();if(!form.titulo.trim())return toast('Falta el nombre');const {nuevo,...i}=form;i.extra=i.extra.filter(x=>x.v).map(x=>({...x,l:x.l.trim()||'Campo'}));const n=data.items.findIndex(x=>x.id===i.id);n<0?data.items.push(i):data.items[n]=i;space=i.espacio;data.last=space;delete data.draft;form=null;save();go({n:'ver',id:i.id});toast('Guardado y cifrado')};
   $('#fcat').onchange=()=>{grab();render()};document.querySelectorAll('[data-xs]').forEach(c=>c.onchange=()=>{grab();render()});
@@ -151,13 +163,16 @@ function render(){
  if(v.n==='avisos')$('#av').onsubmit=e=>{e.preventDefault();data.avisos.push({id:id(),titulo:$('#at').value,fecha:$('#ad').value,hora:$('#ah').value});save();render()};
  if(v.n==='lugares')$('#pl').onsubmit=e=>{e.preventDefault();data.lugares.push({id:id(),nombre:$('#pn').value,dir:$('#pd').value,tel:$('#pt').value,horas:$('#ph').value,web:$('#pw_').value.trim()});save();render()};
  if(v.n==='ajustes'&&canFace())readFace().then(f=>{const el=$('#facebox');if(el)el.innerHTML=f&&b64(salt)===f.salt?'<button class="sec" data-a="faceoff">Desactivar Face ID</button>':'<button class="btn" data-a="faceon">Activar Face ID</button>'});
+ if(v.n==='campos'){const c=catOf(v.c);app.querySelectorAll('[data-fs]').forEach(e=>e.onchange=()=>{c.fields.find(f=>f.k===e.dataset.fs).s=e.checked;save()});app.querySelectorAll('[data-op]').forEach(e=>e.onchange=()=>{c.opts[e.dataset.op]=e.checked;save()})}
  if(v.n==='ajustes')$('#lk').onchange=e=>{data.lockMin=+e.target.value;save()};
 }
 function dialog(html,ok){over(`<form class="card" id="dg">${html}<div class="row"><button type="button" class="sec" data-a="no">Cancelar</button><button class="btn">Aceptar</button></div></form>`);$('#dg').onsubmit=e=>{e.preventDefault();if(ok()!==false){shut();save();render()}}}
 const nameInput=(l,v='')=>`<label>${l}<input id="dn" value="${esc(v)}" maxlength="30" required autocomplete="off"></label>`;
 function freeName(list,old){const n=$('#dn').value.trim();if(!n){toast('Falta el nombre');return null}if(list.some(x=>x!==old&&x.toLowerCase()===n.toLowerCase())){toast('Ese nombre ya existe');return null}return n}
 function addFolder(){dialog(nameInput('Nombre de la carpeta (ej.: Trabajo)'),()=>{const n=freeName(data.folders);if(!n)return false;data.folders.push(n);space=n})}
-function addCat(){dialog(nameInput('Nombre de la categoría')+`<label>Campos que tendrá<select id="dt"><option value="web">Clave de página web</option><option value="correo">Correo</option><option value="tarjeta">Tarjeta</option><option value="pin">PIN</option><option value="doc">Documento</option></select></label>`,()=>{const n=freeName(data.cats.map(c=>c.nombre));if(!n)return false;data.cats.push({id:id(),nombre:n,tpl:$('#dt').value})})}
+function addCat(){dialog(nameInput('Nombre de la categoría')+`<label>Campos que tendrá<select id="dt"><option value="web">Clave de página web</option><option value="correo">Correo</option><option value="tarjeta">Tarjeta</option><option value="pin">PIN</option><option value="doc">Documento</option><option value="vacia">Vacía: elijo yo los campos</option></select></label>`,()=>{const n=freeName(data.cats.map(c=>c.nombre));if(!n)return false;const t=$('#dt').value,tpl=t==='vacia'?'web':t,c={id:id(),nombre:n,tpl,fields:t==='vacia'?[]:defFields(tpl),opts:{}};data.cats.push(c);view={n:'campos',c:c.id}})}
+function fieldName(c,old){const n=freeName(c.fields.map(f=>f.l),old);return n}
+function addField(c){dialog(nameInput('Nombre del campo (ej.: PIN, Wifi, Pregunta)')+'<label style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" id="ds" style="width:22px;min-height:22px"> Oculto (secreto)</label>',()=>{const n=fieldName(c);if(!n)return false;c.fields.push({k:'u_'+id(),l:n,s:$('#ds').checked,long:false})})}
 function rename(kind,n){const names=kind==='f'?data.folders:data.cats.map(c=>c.nombre),old=names[n];dialog(nameInput('Nuevo nombre',old),()=>{const nw=freeName(names,old);if(!nw)return false;if(kind==='c')data.cats[n].nombre=nw;else{data.folders[n]=nw;data.items.forEach(i=>{if(i.espacio===old)i.espacio=nw});if(space===old)space=nw}})}
 function remove(kind,n){const list=kind==='f'?data.folders:data.cats;if(list.length<2)return toast('Debe quedar al menos una');const x=list[n],key=kind==='f'?x:x.id,prop=kind==='f'?'espacio':'cat',mine=data.items.filter(i=>i[prop]===key),name=kind==='f'?x:x.nombre;
  const others=list.filter(o=>o!==x);
@@ -176,6 +191,7 @@ document.addEventListener('pointerup',()=>release(false));document.addEventListe
 document.addEventListener('click',e=>{const f=e.target.closest('.front');if(!f)return;if(Date.now()-noClick<400||opened===f){e.stopPropagation();e.preventDefault();if(Date.now()-noClick>=400)closeRow()}},true);
 const TABS=['inicio','avisos','lugares','ajustes'];
 function swipeNav(dir){const v=view;
+ if(v.n==='campos')return go({n:'org'});
  if(v.n==='cat'||v.n==='org'){q='';return go({n:'inicio'})}
  if(v.n==='ver'){const i=data.items.find(x=>x.id===v.id);return go(i?{n:'cat',t:i.cat}:{n:'inicio'})}
  const n=TABS.indexOf(v.n);if(n<0)return;const next=TABS[n-dir];if(next){q='';go({n:next})}}
@@ -183,7 +199,7 @@ let tn=null;
 document.addEventListener('touchstart',e=>{tn=null;if(!data||e.touches.length!==1||$('#over').style.display==='flex'||e.target.closest('input,textarea,select,nav'))return;const f=e.target.closest('.front');if(f&&f.style.transform)return;const t=e.touches[0];tn={x:t.clientX,y:t.clientY,at:Date.now(),f}},{passive:true});
 document.addEventListener('touchend',e=>{if(!tn||!data)return;const s0=tn;tn=null;const t=e.changedTouches[0],dx=t.clientX-s0.x,dy=t.clientY-s0.y;if(Date.now()-s0.at>800||Math.abs(dx)<80||Math.abs(dy)>Math.abs(dx)*.6||(s0.f&&dx<0))return;swipeNav(dx>0?1:-1)},{passive:true});
 function go(v){view=v;render();scrollTo(0,0)}
-function grab(){form.espacio=$('#fesp').value;form.titulo=$('#ftit').value;form.expira=$('#fexp').value;form.fav=$('#ffav').checked;form.extra.forEach((x,n)=>{x.l=document.querySelector(`[data-xl="${n}"]`).value;x.v=document.querySelector(`[data-xv="${n}"]`).value;x.s=document.querySelector(`[data-xs="${n}"]`).checked});document.querySelectorAll('[data-f]').forEach(e=>form.campos[e.dataset.f]=e.value);form.cat=$('#fcat').value;form.tipo=catOf(form.cat).tpl}
+function grab(){form.espacio=$('#fesp').value;form.titulo=$('#ftit').value;if($('#fexp'))form.expira=$('#fexp').value;if($('#ffav'))form.fav=$('#ffav').checked;form.extra.forEach((x,n)=>{x.l=document.querySelector(`[data-xl="${n}"]`).value;x.v=document.querySelector(`[data-xv="${n}"]`).value;x.s=document.querySelector(`[data-xs="${n}"]`).checked});document.querySelectorAll('[data-f]').forEach(e=>form.campos[e.dataset.f]=e.value);form.cat=$('#fcat').value;form.tipo=catOf(form.cat).tpl}
 function shrink(file){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const k=Math.min(1,1400/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.82))};im.onerror=()=>{URL.revokeObjectURL(u);no()};im.src=u})}
 function demo(){const m=(tipo,titulo,campos,x={})=>data.items.push({id:id(),espacio:space,cat:(data.cats.find(c=>c.tpl===tipo)||data.cats[0]).id,extra:[],tipo,titulo,campos,fotos:[],expira:'',fav:false,...x});
  const d=new Date(Date.now()+20*864e5).toISOString().slice(0,10);
@@ -208,6 +224,14 @@ document.addEventListener('click',async e=>{
  if(a==='space'){space=data.folders[+d.n];data.last=space;save();return render()}
  if(a==='addfolder')return addFolder();
  if(a==='addcat')return addCat();
+ if(a==='fields')return go({n:'campos',c:d.id});
+ if(view.n==='campos'&&['fadd','fren','foff','fon','fup'].includes(a)){const c=catOf(view.c),f=c.fields.find(x=>x.k===d.k);
+  if(a==='fadd')return addField(c);
+  if(a==='fren')return dialog(nameInput('Nuevo nombre',f.l),()=>{const n=fieldName(c,f.l);if(!n)return false;f.l=n});
+  if(a==='foff')f.off=true;
+  if(a==='fon')delete f.off;
+  if(a==='fup'){const on=c.fields.filter(x=>!x.off),prev=on[on.indexOf(f)-1],x=c.fields.indexOf(f),y=c.fields.indexOf(prev);[c.fields[x],c.fields[y]]=[c.fields[y],c.fields[x]]}
+  save();return render()}
  if(a==='ren')return rename(d.k,+d.n);
  if(a==='rm')return remove(d.k,+d.n);
  if(a==='addx'){grab();form.extra.push({l:'',v:'',s:true});return render()}
